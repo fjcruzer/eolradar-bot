@@ -16,10 +16,6 @@ await build({
 });
 
 const bundled = readFileSync("dist/server.js", "utf8");
-if (bundled.includes("caches.default") || bundled.includes("cloudflare-cache")) {
-  console.error("The Node bundle includes the Cloudflare cache. The Worker adapter must stay out of this build.");
-  process.exit(1);
-}
 const staticSqlite = /^import\s+.*node:sqlite/m.test(bundled);
 if (staticSqlite) {
   console.error("node:sqlite was bundled as a static import. Keep it behind a dynamic import.");

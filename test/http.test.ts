@@ -3,7 +3,6 @@ import { handleBotRequest } from "../src/app";
 import type { EolClient } from "../src/core/client";
 import { EolApiError } from "../src/core/errors";
 import { startNodeServer, type NodeServer } from "../src/node/server";
-import worker from "../src/index";
 import { eks, services, upcoming } from "./fixtures";
 
 const SECRET = "test-signing-secret";
@@ -103,45 +102,6 @@ describe("node server", () => {
 
     const missing = await fetch(`${base}/missing`);
     expect(missing.status).toBe(404);
-  });
-});
-
-describe("worker adapter", () => {
-  it("keeps /health and rejects an unsigned command without calling Slack", async () => {
-    const env = {
-      EOL_API_BASE: "https://eolradar.dev",
-      SLACK_SIGNING_SECRET: SECRET,
-      SLACK_BOT_TOKEN: "",
-      SLACK_DIGEST_CHANNEL: "",
-      DIGEST_SERVICES: "",
-    };
-    const health = await worker.fetch(new Request("https://bot.test/health"), env as never);
-    expect(health.status).toBe(200);
-    await expect(health.json()).resolves.toEqual({ ok: true });
-
-    const healthz = await worker.fetch(new Request("https://bot.test/healthz"), env as never);
-    expect(healthz.status).toBe(200);
-
-    const rejected = await worker.fetch(
-      new Request("https://bot.test/slack/commands", { method: "POST", body: "command=%2Feol" }),
-      env as never,
-    );
-    expect(rejected.status).toBe(401);
-  });
-
-  it("skips the scheduled digest when no channel is configured", async () => {
-    await expect(
-      worker.scheduled(
-        { cron: "0 14 * * MON", scheduledTime: NOW } as never,
-        {
-          EOL_API_BASE: "https://eolradar.dev",
-          SLACK_SIGNING_SECRET: "",
-          SLACK_BOT_TOKEN: "xoxb-test",
-          SLACK_DIGEST_CHANNEL: "  ",
-          DIGEST_SERVICES: "all",
-        } as never,
-      ),
-    ).resolves.toBeUndefined();
   });
 });
 

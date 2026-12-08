@@ -1,0 +1,78 @@
+# Optional Kubernetes CronJob for the weekly digest.
+# Set DIGEST_CRON=off in configmap.yaml before applying this, so the Deployment
+# does not also post the digest (and you can then safely scale replicas > 1).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: eolradar-bot-digest
+  labels:
+    app.kubernetes.io/name: eolradar-bot
+    app.kubernetes.io/component: digest
+spec:
+  schedule: "0 14 * * 1"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: eolradar-bot
+            app.kubernetes.io/component: digest
+        spec:
+          serviceAccountName: eolradar-bot
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: eolradar-bot-digest
+              image: ghcr.io/fjcruzer/eolradar-bot:latest
+              imagePullPolicy: IfNotPresent
+              args:
+                - digest
+              envFrom:
+                - configMapRef:
+                    name: eolradar-bot
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: SLACK_BOT_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: eolradar-bot
+                      key: SLACK_BOT_TOKEN
+                      optional: true
+                - name: SLACK_DIGEST_CHANNEL
+                  valueFrom:
+                    secretKeyRef:
+                      name: eolradar-bot
+                      key: SLACK_DIGEST_CHANNEL
+                      optional: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}

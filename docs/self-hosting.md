@@ -1,10 +1,8 @@
 # Self-hosting
 
-The self-hosted bot is a Node.js process. It does not use Cloudflare. It only makes outbound connections: HTTPS to [eolradar.dev](https://eolradar.dev/) and to Slack, plus a WebSocket to Slack when [Socket Mode](#socket-mode) is on.
+EOL Radar Bot is a Node.js process and container image. It only makes outbound connections: HTTPS to [eolradar.dev](https://eolradar.dev/) and to Slack, plus a WebSocket to Slack when [Socket Mode](#socket-mode) is on.
 
-You still need a Slack app. You do not need a Cloudflare account, a public inbound URL (if you use Socket Mode), or a paid host. Run one of the three layouts below. They all start the same server.
-
-Node.js 22 or newer is required. The Cloudflare Worker path is unchanged and is documented in the [README](../README.md).
+You need a Slack app and Node.js 22+ (or Docker / Kubernetes). You do not need a public inbound URL if you use Socket Mode.
 
 ## Configure the Slack app
 
@@ -50,18 +48,32 @@ Copy [`.env.example`](../.env.example) to `.env` for a shell or for Docker Compo
 | `HOST` | `0.0.0.0` | Bind address. |
 | `STORE` | `memory` | `memory`, `file`, or `sqlite`. |
 | `STORE_PATH` | `./data/eolradar-bot.json` (`.sqlite` for sqlite) | File used when `STORE` is `file` or `sqlite`. |
-| `DIGEST_CRON` | `0 14 * * MON` | UTC cron for the digest. `off` disables it. |
+| `DIGEST_CRON` | `0 14 * * MON` | UTC cron for the in-process digest. `off` disables it. |
 | `DIGEST_CATCHUP_MINUTES` | `15` | Post a missed slot when the process starts within this many minutes of it. `0` disables catch-up. |
 
-`0 14 * * MON` is Monday 14:00 UTC, the same instant as the Worker cron. Day-of-week numbers are POSIX (`1` is Monday, `0` and `7` are Sunday). Names `SUN`–`SAT` are accepted.
+`0 14 * * MON` is Monday 14:00 UTC. Day-of-week numbers are POSIX (`1` is Monday, `0` and `7` are Sunday). Names `SUN`–`SAT` are accepted.
 
-Run only one digest scheduler. The Worker cron, this process, and [`examples/weekly-digest.github-workflow.yml`](../examples/weekly-digest.github-workflow.yml) all post the same message. Set `DIGEST_CRON=off` here if something else posts it, or remove the Worker cron if this process posts it.
+Run only one digest scheduler: either the in-process cron (`DIGEST_CRON`) or an external scheduler calling the `digest` subcommand (with `DIGEST_CRON=off` on the server).
 
-The store keeps the short-lived API cache and a record of the last digest slot so a restart in the same minute does not post twice. `memory` is enough for one process and works on a read-only filesystem. `file` is a JSON file. `sqlite` uses Node's built-in `node:sqlite` module, which Node 22 still marks experimental (the process logs a warning the first time it opens the database). A Redis or Postgres backend can implement the same `get` / `set` / `delete` / `add` operations later. Nothing in this repository connects to either.
+The store keeps the short-lived API cache and, when the in-process scheduler is enabled, a record of the last digest slot so a restart in the same minute does not post twice. `memory` is enough for one process and works on a read-only filesystem (and is all you need when using an external scheduler). `file` is a JSON file. `sqlite` uses Node's built-in `node:sqlite` module, which Node 22 still marks experimental (the process logs a warning the first time it opens the database).
 
-`GET /health` and `GET /healthz` return `{"ok":true}` when the process is up. `GET /readyz` returns 200 when the store answers and, if Socket Mode is configured, after the WebSocket has received Slack's hello. It returns 503 before that.
+`GET /health` and `GET /healthz` return `{"ok":true}` when the process is up. `GET /readyz` performs a read-only store check and, if Socket Mode is configured, verifies the WebSocket has received Slack's hello. It returns 503 before that.
 
 The process can start before the Slack values are set. Commands then fail until you add them, and the digest skips until a channel and bot token are set.
+
+## Running the digest as a portable job
+
+The built server and container image accept a `digest` subcommand that posts the weekly digest once and exits (`0` on success, `1` if `SLACK_BOT_TOKEN` or `SLACK_DIGEST_CHANNEL` is missing or the post fails):
+
+```bash
+# Container
+docker run --rm --env-file .env ghcr.io/fjcruzer/eolradar-bot:latest digest
+
+# Built Node CLI
+node dist/server.js digest
+```
+
+When you run `digest` from Kubernetes `CronJob`, systemd timer, or host `cron`, set `DIGEST_CRON=off` on the bot server.
 
 ## Script
 
@@ -74,9 +86,9 @@ cp .env.example .env
 npm start
 ```
 
-`npm start` runs `dist/server.js`. `npm run dev:server` runs the TypeScript entry with `tsx` and does not need a build.
+`npm start` runs `dist/server.js serve`. `npm run dev` runs the TypeScript entry with `tsx` without a build. `npm run digest` runs the one-shot digest with `tsx`.
 
-An example unit is [`deploy/systemd/eolradar-bot.service`](../deploy/systemd/eolradar-bot.service). It expects Node at `/usr/bin/node`, the built tree at `/opt/eolradar-bot`, secrets in `/etc/eolradar-bot.env`, and a system user `eolradar`. systemd's `StateDirectory` creates `/var/lib/eolradar-bot` for the file store.
+An example service unit is [`deploy/systemd/eolradar-bot.service`](../deploy/systemd/eolradar-bot.service). It expects Node at `/usr/bin/node`, the built tree at `/opt/eolradar-bot`, secrets in `/etc/eolradar-bot.env`, and a system user `eolradar`. systemd's `StateDirectory` creates `/var/lib/eolradar-bot` for the file store.
 
 ```bash
 sudo useradd --system --home-dir /opt/eolradar-bot eolradar
@@ -89,9 +101,17 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now eolradar-bot
 ```
 
+To run the digest as a separate systemd timer instead of inside the daemon, set `DIGEST_CRON=off` in `/etc/eolradar-bot.env` and install the timer units:
+
+```bash
+sudo cp deploy/systemd/eolradar-bot-digest.service deploy/systemd/eolradar-bot-digest.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now eolradar-bot-digest.timer
+```
+
 ## Container
 
-The image is published to `ghcr.io/fjcruzer/eolradar-bot` from this repository's GitHub Actions workflow on `main` and on `v*` tags, using `GITHUB_TOKEN` only. The published image is `linux/amd64`. Build the Dockerfile yourself for another architecture. The first push creates the GHCR package; its visibility is controlled in the package settings.
+The image is published to `ghcr.io/fjcruzer/eolradar-bot` from this repository's GitHub Actions workflow on `main` and on `v*` tags, using `GITHUB_TOKEN` only. Published images are multi-arch (`linux/amd64` and `linux/arm64`) with SLSA provenance and SBOM attestations.
 
 ```bash
 cp .env.example .env
@@ -107,13 +127,16 @@ Without Compose:
 docker build -t eolradar-bot .
 docker run --rm -p 8080:8080 --env-file .env -e DIGEST_CRON=off eolradar-bot
 curl -fsS http://127.0.0.1:8080/healthz
+
+# One-shot digest using the same image
+docker run --rm --env-file .env eolradar-bot digest
 ```
 
-The runtime image does not install Wrangler or application `node_modules`. The server is a single bundled file.
+The runtime image does not install `node_modules`. The server and CLI are a single bundled file.
 
 ## Kubernetes and Helm
 
-Plain manifests are in [`deploy/kubernetes/`](../deploy/kubernetes/). They run one replica, with a `Recreate` strategy, as uid 1000, with a read-only root filesystem, dropped capabilities, and liveness (`/healthz`) and readiness (`/readyz`) probes.
+Plain manifests are in [`deploy/kubernetes/`](../deploy/kubernetes/). They run one replica by default, as uid 1000, with a read-only root filesystem, dropped capabilities, and liveness (`/healthz`) and readiness (`/readyz`) probes.
 
 ```bash
 kubectl apply -k deploy/kubernetes
@@ -124,14 +147,26 @@ That does not create a Secret. Copy [`deploy/kubernetes/secret.example.yaml`](..
 
 [`deploy/kubernetes/ingress.yaml`](../deploy/kubernetes/ingress.yaml) is not part of the kustomization. Apply it only for HTTP mode, after setting the host. Socket Mode does not need an Ingress.
 
-The digest scheduler is in-process. Keep `replicas: 1` while `DIGEST_CRON` is not `off`. Two pods would each post the Monday digest. The Helm chart refuses `replicaCount` greater than 1 in that case.
+[`deploy/kubernetes/cronjob.yaml`](../deploy/kubernetes/cronjob.yaml) runs the weekly digest as a Kubernetes `CronJob` (`args: ["digest"]`). If you apply it, set `DIGEST_CRON: "off"` in `configmap.yaml` so the Deployment does not also post the digest (and you can then raise `replicas` above 1).
+
+With Helm:
 
 ```bash
+# Single replica with in-process digest scheduler
 helm install eolradar-bot deploy/helm/eolradar-bot \
   --set secret.existingSecret=eolradar-bot
+
+# Stateless multi-replica server + Kubernetes CronJob for the digest (recommended for production)
+helm install eolradar-bot deploy/helm/eolradar-bot \
+  --set secret.existingSecret=eolradar-bot \
+  --set replicaCount=2 \
+  --set config.digestCron=off \
+  --set digestCronJob.enabled=true
 ```
 
-Create that Secret first (the keys are the same as the example manifest). To keep a file store:
+The Helm chart rejects `replicaCount > 1` or `digestCronJob.enabled=true` while `config.digestCron` is not `"off"`. When `config.digestCron="off"` and `persistence.enabled=false`, the Deployment automatically switches from `Recreate` to `RollingUpdate`.
+
+To keep a file store with the in-process scheduler:
 
 ```bash
 helm install eolradar-bot deploy/helm/eolradar-bot \
@@ -141,11 +176,9 @@ helm install eolradar-bot deploy/helm/eolradar-bot \
   --set persistence.enabled=true
 ```
 
-`persistence.enabled` with `config.store=memory` is rejected. Chart defaults and the singleton rule are in [`deploy/helm/eolradar-bot/values.yaml`](../deploy/helm/eolradar-bot/values.yaml).
+`persistence.enabled` with `config.store=memory` is rejected. Chart defaults are in [`deploy/helm/eolradar-bot/values.yaml`](../deploy/helm/eolradar-bot/values.yaml).
 
 ## What is left
 
-- A Microsoft Teams adapter can call `runCommand` and `buildDigest` and render `BotMessage` itself. That was already the split of this repo, and it is still open.
-- Redis and Postgres are not implemented. The store interface is `get`, `set`, `delete`, and `add`.
-- More than one replica while the scheduler is on would need a leader election that this chart does not do. Turn the cron off and scale, or keep one replica.
-- The published container image is `linux/amd64` only.
+- A Microsoft Teams adapter can call `runCommand` and `buildDigest` and render `BotMessage` itself.
+- Redis and Postgres are not implemented. The store interface is `get`, `set`, `delete`, `add`, and `check`.

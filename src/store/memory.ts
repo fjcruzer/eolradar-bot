@@ -43,5 +43,9 @@ export function createMemoryStore(now: () => number = Date.now): KeyValueStore {
       entries.set(key, { value, expiresAt });
       return true;
     },
+
+    async check(): Promise<boolean> {
+      return true;
+    },
   };
 }

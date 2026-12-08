@@ -46,7 +46,7 @@ export async function fixedTimeEqual(expected: string, provided: string): Promis
     crypto.subtle.digest("SHA-256", encoder.encode(expected)),
     crypto.subtle.digest("SHA-256", encoder.encode(provided)),
   ]);
-  const subtle = crypto.subtle as SubtleCrypto & {
+  const subtle = crypto.subtle as typeof crypto.subtle & {
     timingSafeEqual?: (left: ArrayBuffer, right: ArrayBuffer) => boolean;
   };
   if (typeof subtle.timingSafeEqual === "function") {

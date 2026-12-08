@@ -13,8 +13,7 @@ export interface BotRequestDeps {
 }
 
 /**
- * HTTP routes shared by the Worker and the Node server.
- * `/health` is the Worker check. `/healthz` and `/readyz` are the container and Kubernetes checks.
+ * HTTP routes served by the Node server (`/health`, `/healthz`, `/readyz`, `/slack/commands`).
  */
 export async function handleBotRequest(request: Request, deps: BotRequestDeps): Promise<Response> {
   const url = new URL(request.url);

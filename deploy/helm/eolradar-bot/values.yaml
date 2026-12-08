@@ -19,9 +19,17 @@ config:
   store: memory
   storePath: /data/store.json
   digestServices: all
-  # Monday 14:00 UTC, same instant as the Worker cron. "off" disables it.
+  # Monday 14:00 UTC. Set to "off" when using digestCronJob or an external scheduler.
   digestCron: "0 14 * * MON"
   digestCatchupMinutes: "15"
+
+# Optional Kubernetes CronJob alternative to the in-process scheduler.
+# Set config.digestCron to "off" before enabling this (also allows replicaCount > 1).
+digestCronJob:
+  enabled: false
+  schedule: "0 14 * * 1"
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
 
 # Prefer existingSecret over secret.create so tokens are not stored in a values file.
 secret:

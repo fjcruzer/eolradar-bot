@@ -14,6 +14,7 @@ import {
 
 const USER_AGENT = "eolradar-bot (https://github.com/fjcruzer/eolradar-bot)";
 const MAX_BODY_BYTES = 2_000_000;
+const DEFAULT_TIMEOUT_MS = 10_000;
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_PATTERN = /^\d{4}-\d{2}(?:-\d{2})?$/;
 
@@ -27,16 +28,19 @@ export interface EolClientOptions {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   cache?: HttpCache;
+  /** Per-request fetch timeout in milliseconds. Defaults to 10000. */
+  timeoutMs?: number;
 }
 
 export function createEolClient(options: EolClientOptions): EolClient {
   const baseUrl = normalizeBaseUrl(options.baseUrl);
   const fetchImpl = options.fetchImpl ?? fetch;
   const cache = options.cache;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   return {
     listServices: () =>
-      getDocument(baseUrl, "/api/v1/services.json", parseServiceIndex, fetchImpl, cache),
+      getDocument(baseUrl, "/api/v1/services.json", parseServiceIndex, fetchImpl, cache, timeoutMs),
     getService: (slug) => {
       if (!SLUG_PATTERN.test(slug)) {
         throw new EolApiError(`Invalid service slug "${slug}".`, "invalid");
@@ -47,10 +51,11 @@ export function createEolClient(options: EolClientOptions): EolClient {
         parseServiceDetail,
         fetchImpl,
         cache,
+        timeoutMs,
       );
     },
     upcoming: () =>
-      getDocument(baseUrl, "/api/v1/upcoming.json", parseUpcomingFeed, fetchImpl, cache),
+      getDocument(baseUrl, "/api/v1/upcoming.json", parseUpcomingFeed, fetchImpl, cache, timeoutMs),
   };
 }
 
@@ -104,6 +109,7 @@ async function getDocument<T>(
   parse: (value: unknown) => T,
   fetchImpl: typeof fetch,
   cache: HttpCache | undefined,
+  timeoutMs: number,
 ): Promise<T> {
   const url = `${baseUrl}${path}`;
   if (cache) {
@@ -119,9 +125,15 @@ async function getDocument<T>(
         Accept: "application/json",
         "User-Agent": USER_AGENT,
       },
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (cause) {
-    throw new EolApiError("EOL Radar could not be reached.", "network", { cause });
+    const timedOut = cause instanceof Error && (cause.name === "TimeoutError" || cause.name === "AbortError");
+    throw new EolApiError(
+      timedOut ? "EOL Radar timed out." : "EOL Radar could not be reached.",
+      "network",
+      { cause },
+    );
   }
 
   const body = await readBody(response);

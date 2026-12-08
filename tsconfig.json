@@ -15,5 +15,5 @@
     "types": ["node"],
     "isolatedModules": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "worker-configuration.d.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

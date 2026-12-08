@@ -26,14 +26,18 @@ export function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+const DEFAULT_SLACK_TIMEOUT_MS = 10_000;
+
 /** Post a message with the bot token. Throws when Slack rejects it. */
 export async function postSlackMessage(input: {
   token: string;
   channel: string;
   message: BotMessage;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }): Promise<void> {
   const fetchImpl = input.fetchImpl ?? fetch;
+  const timeoutMs = input.timeoutMs ?? DEFAULT_SLACK_TIMEOUT_MS;
   const view = toBlockKit(input.message);
   const response = await fetchImpl("https://slack.com/api/chat.postMessage", {
     method: "POST",
@@ -48,6 +52,7 @@ export async function postSlackMessage(input: {
       unfurl_links: false,
       unfurl_media: false,
     }),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const payload: unknown = await response.json();
   if (!isSlackResult(payload) || !response.ok || !payload.ok) {

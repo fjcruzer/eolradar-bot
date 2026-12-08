@@ -1,7 +1,4 @@
 node_modules/
-worker-configuration.d.ts
-.wrangler/
-.dev.vars
 .env
 .env.*
 !.env.example

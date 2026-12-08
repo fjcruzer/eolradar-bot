@@ -14,6 +14,8 @@ export interface KeyValueStore {
    * Returns false when the key was already held or the TTL does not store.
    */
   add(key: string, value: string, options?: { ttlSeconds?: number }): Promise<boolean>;
+  /** Read-only readiness check. Must not write to disk on every probe. */
+  check?(): Promise<boolean>;
   close?(): Promise<void>;
 }
 

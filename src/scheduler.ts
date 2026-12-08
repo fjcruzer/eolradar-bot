@@ -1,7 +1,7 @@
 import { clearTimeout, setTimeout } from "node:timers";
 import type { KeyValueStore } from "./store/types";
 
-/** Same instant as the Worker cron in wrangler.jsonc: Monday 14:00 UTC. */
+/** Default Monday 14:00 UTC schedule. */
 export const DEFAULT_DIGEST_CRON = "0 14 * * MON";
 
 const DAY_NAMES: Record<string, number> = {
@@ -33,7 +33,7 @@ export interface TimerHandle {
 
 /**
  * Five-field cron in UTC. Day-of-week numbers follow POSIX: 0 and 7 are Sunday,
- * 1 is Monday. Names SUN–SAT are accepted. `0 14 * * MON` is the Worker schedule.
+ * 1 is Monday. Names SUN–SAT are accepted. `0 14 * * MON` is the default schedule.
  * When both day-of-month and day-of-week are restricted, either one is enough.
  */
 export function parseCron(expression: string): CronExpression {
