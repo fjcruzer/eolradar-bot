@@ -97,6 +97,21 @@ describe("createEolClient", () => {
     await expect(client.upcoming()).rejects.toMatchObject({ kind: "network" });
   });
 
+  it("aborts slow requests when timeoutMs elapses", async () => {
+    const client = createEolClient({
+      baseUrl: "https://eolradar.dev",
+      timeoutMs: 25,
+      fetchImpl: (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        }),
+    });
+    await expect(client.upcoming()).rejects.toMatchObject({
+      kind: "network",
+      message: "EOL Radar timed out.",
+    });
+  });
+
   it("rejects a document that is not the supported schema before caching it", () => {
     expect(() => parseServiceIndex({ schema_version: "2", generated_at: "t", services: [] })).toThrow(
       EolApiError,

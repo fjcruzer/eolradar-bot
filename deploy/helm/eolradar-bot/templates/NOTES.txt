@@ -1,6 +1,10 @@
 EOL Radar bot release {{ .Release.Name }} is installed.
 
-The Monday digest scheduler runs in this pod. replicaCount is {{ .Values.replicaCount }} and config.digestCron is {{ .Values.config.digestCron | quote }}. Keep one replica while the cron is not "off".
+{{- if .Values.digestCronJob.enabled }}
+The weekly digest runs as a Kubernetes CronJob ({{ .Values.digestCronJob.schedule }} UTC).
+{{- else }}
+The weekly digest scheduler runs in-process (config.digestCron={{ .Values.config.digestCron | quote }}). Keep replicaCount=1 while the in-process cron is enabled, or set config.digestCron="off" and digestCronJob.enabled=true.
+{{- end }}
 
 Health check:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "eolradar-bot.fullname" . }} 8080:{{ .Values.service.port }}

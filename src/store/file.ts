@@ -1,10 +1,11 @@
-import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { expiryTimestamp, isExpired, type KeyValueStore } from "./types";
 
 /**
- * Node-only JSON file store. Do not import this from the Worker entry.
+ * JSON file key-value store.
  * Writes are atomic (temp file, then rename) and serialized with a lock file.
  */
 
@@ -73,6 +74,18 @@ export function createFileStore(path: string, now: () => number = Date.now): Key
         document.entries[key] = { value, expiresAt };
         return { result: true, dirty: true };
       });
+    },
+
+    async check(): Promise<boolean> {
+      await readDocument(path);
+      const dir = dirname(path);
+      try {
+        await access(dir, fsConstants.R_OK | fsConstants.W_OK);
+      } catch (error) {
+        if (!isCode(error, "ENOENT")) throw error;
+        await mkdir(dir, { recursive: true });
+      }
+      return true;
     },
   };
 }

@@ -15,7 +15,7 @@ spec:
   revisionHistoryLimit: 3
   progressDeadlineSeconds: 120
   strategy:
-    type: Recreate
+    type: {{ if and (eq .Values.config.digestCron "off") (not .Values.persistence.enabled) }}RollingUpdate{{ else }}Recreate{{ end }}
   selector:
     matchLabels:
       {{- include "eolradar-bot.selectorLabels" . | nindent 6 }}

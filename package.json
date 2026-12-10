@@ -10,17 +10,14 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
     "build": "node scripts/build-node.mjs",
     "start": "node bin/eolradar-bot.mjs",
-    "dev:server": "tsx src/node/main.ts",
+    "dev": "tsx src/node/main.ts",
+    "digest": "tsx src/node/main.ts digest",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
-    "typecheck": "wrangler types && tsc --noEmit",
-    "cf-typegen": "wrangler types",
-    "digest": "tsx scripts/weekly-digest.ts"
+    "typecheck": "tsc --noEmit"
   },
   "repository": {
     "type": "git",
@@ -41,7 +38,6 @@
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.72.2",
-    "vitest": "^5.1.0",
-    "wrangler": "^4.162.0"
+    "vitest": "^5.1.0"
   }
 }

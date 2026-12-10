@@ -5,4 +5,4 @@ resources:
   - configmap.yaml
   - deployment.yaml
   - service.yaml
-# secret.example.yaml and ingress.yaml are optional. Apply them separately.
+# secret.example.yaml, ingress.yaml, and cronjob.yaml are optional. Apply them separately.

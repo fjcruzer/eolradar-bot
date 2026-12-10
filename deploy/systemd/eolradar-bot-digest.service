@@ -1,0 +1,22 @@
+# One-shot unit for the weekly digest, paired with eolradar-bot-digest.timer.
+# Set DIGEST_CRON=off in /etc/eolradar-bot.env if you enable this timer so the
+# main daemon does not also post the digest.
+
+[Unit]
+Description=EOL Radar Slack bot weekly digest
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=eolradar
+Group=eolradar
+WorkingDirectory=/opt/eolradar-bot
+EnvironmentFile=/etc/eolradar-bot.env
+Environment=NODE_ENV=production
+Environment=HOME=/tmp
+ExecStart=/usr/bin/node /opt/eolradar-bot/dist/server.js digest
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

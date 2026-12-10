@@ -1,0 +1,81 @@
+{{- if .Values.digestCronJob.enabled }}
+{{- if ne .Values.config.digestCron "off" }}
+{{- fail "Set config.digestCron to \"off\" when digestCronJob.enabled is true, or both the Deployment and the CronJob will post the Monday digest." }}
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "eolradar-bot.fullname" . }}-digest
+  labels:
+    {{- include "eolradar-bot.labels" . | nindent 4 }}
+    app.kubernetes.io/component: digest
+spec:
+  schedule: {{ .Values.digestCronJob.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.digestCronJob.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.digestCronJob.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            {{- include "eolradar-bot.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: digest
+        spec:
+          serviceAccountName: {{ include "eolradar-bot.fullname" . }}
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: eolradar-bot-digest
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - digest
+              envFrom:
+                - configMapRef:
+                    name: {{ include "eolradar-bot.fullname" . }}
+              env:
+                - name: HOME
+                  value: /tmp
+                {{- if or .Values.secret.create .Values.secret.existingSecret }}
+                - name: SLACK_BOT_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "eolradar-bot.secretName" . }}
+                      key: SLACK_BOT_TOKEN
+                      optional: true
+                - name: SLACK_DIGEST_CHANNEL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "eolradar-bot.secretName" . }}
+                      key: SLACK_DIGEST_CHANNEL
+                      optional: true
+                {{- end }}
+              resources:
+                {{- toYaml .Values.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

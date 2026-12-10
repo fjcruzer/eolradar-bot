@@ -9,6 +9,7 @@ import type { SlackCommandRequest } from "./command";
  */
 
 const OPEN_URL = "https://slack.com/api/apps.connections.open";
+const OPEN_TIMEOUT_MS = 10_000;
 const MAX_BACKOFF_MS = 30_000;
 
 export interface SocketDecision {
@@ -92,7 +93,7 @@ export async function runSocketMode(options: {
   while (!options.signal.aborted) {
     let hello = false;
     try {
-      const url = await openSocketUrl(options.appToken, fetchImpl);
+      const url = await openSocketUrl(options.appToken, fetchImpl, options.signal);
       const session = await runOneConnection(createSocket(url), options.signal, options.onSlashCommand, () => {
         hello = true;
         options.onConnectionChange?.(true);
@@ -115,13 +116,18 @@ export async function runSocketMode(options: {
   }
 }
 
-async function openSocketUrl(appToken: string, fetchImpl: typeof fetch): Promise<string> {
+async function openSocketUrl(
+  appToken: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal,
+): Promise<string> {
   const response = await fetchImpl(OPEN_URL, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${appToken}`,
       "Content-Type": "application/x-www-form-urlencoded",
     },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(OPEN_TIMEOUT_MS)]),
   });
   let body: unknown;
   try {

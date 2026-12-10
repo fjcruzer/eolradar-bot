@@ -1,0 +1,13 @@
+# Runs eolradar-bot-digest.service every Monday at 14:00 UTC.
+# Install alongside eolradar-bot-digest.service, then:
+#   sudo systemctl enable --now eolradar-bot-digest.timer
+
+[Unit]
+Description=Weekly EOL Radar Slack digest timer
+
+[Timer]
+OnCalendar=Mon *-*-* 14:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

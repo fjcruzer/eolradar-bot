@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -54,6 +54,22 @@ describe("file store", () => {
     await writeFile(path, "{\"version\":2}", "utf8");
     const store = createFileStore(path);
     await expect(store.get("a")).rejects.toThrow(/version 1/);
+    await expect(store.check?.()).rejects.toThrow(/version 1/);
+  });
+
+  it("checks readiness without writing to disk or creating a lock file", async () => {
+    const directory = await tempDir();
+    const path = join(directory, "store.json");
+    const store = createFileStore(path);
+    await expect(store.check?.()).resolves.toBe(true);
+    expect(await readdir(directory)).toEqual([]);
+
+    await store.set("k", "v");
+    const before = await stat(path);
+    await expect(store.check?.()).resolves.toBe(true);
+    const after = await stat(path);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(await readdir(directory)).toEqual(["store.json"]);
   });
 });
 
@@ -66,6 +82,7 @@ describe("sqlite store", () => {
     await first.close?.();
     const second = await createSqliteStore(path);
     expect(await second.get("service")).toBe("lambda");
+    await expect(second.check?.()).resolves.toBe(true);
     await expect(second.add("slot", "1")).resolves.toBe(true);
     await expect(second.add("slot", "2")).resolves.toBe(false);
     await second.close?.();

@@ -3,9 +3,8 @@ import { dirname } from "node:path";
 import { expiryTimestamp, isExpired, type KeyValueStore } from "./types";
 
 /**
- * Node-only store on the built-in `node:sqlite` module. Do not import this from
- * the Worker entry. The module is loaded only when STORE=sqlite, because Node 22
- * still warns that it is experimental.
+ * Key-value store backed by Node's built-in `node:sqlite` module.
+ * Loaded dynamically only when STORE=sqlite because Node 22 marks it experimental.
  */
 
 interface SqliteStatement {
@@ -35,6 +34,7 @@ export async function createSqliteStore(path: string, now: () => number = Date.n
     expires_at INTEGER
   )`);
 
+  const ping = db.prepare("SELECT 1 AS ok");
   const select = db.prepare("SELECT value, expires_at FROM kv WHERE key = ?");
   const remove = db.prepare("DELETE FROM kv WHERE key = ?");
   const upsert = db.prepare(`INSERT INTO kv (key, value, expires_at) VALUES (?, ?, ?)
@@ -88,6 +88,11 @@ export async function createSqliteStore(path: string, now: () => number = Date.n
         rollback(db);
         throw error;
       }
+    },
+
+    async check(): Promise<boolean> {
+      const row = ping.get();
+      return row !== undefined && Number(row["ok"]) === 1;
     },
 
     async close(): Promise<void> {

@@ -32,6 +32,10 @@ jobs:
       - name: Confirm the image runs as uid 1000
         run: test "$(docker run --rm --entrypoint id eolradar-bot:ci -u)" = "1000"
 
+      - name: Smoke test CLI digest subcommand
+        run: |
+          docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -e HOME=/tmp eolradar-bot:ci --help | grep -q "digest"
+
       - name: Smoke test /healthz
         run: |
           set -euo pipefail
@@ -80,7 +84,12 @@ jobs:
             exit 1
           fi
           grep -q "replicaCount must be 1" /tmp/eolradar-helm-bad.err
-          helm template eolradar-bot deploy/helm/eolradar-bot --set replicaCount=2 --set config.digestCron=off >/dev/null
+          if helm template eolradar-bot deploy/helm/eolradar-bot --set digestCronJob.enabled=true >/tmp/eolradar-helm-cron-bad.yaml 2>/tmp/eolradar-helm-cron-bad.err; then
+            echo "digestCronJob.enabled=true should be rejected while config.digestCron is enabled" >&2
+            exit 1
+          fi
+          grep -q 'config.digestCron to "off"' /tmp/eolradar-helm-cron-bad.err
+          helm template eolradar-bot deploy/helm/eolradar-bot --set replicaCount=2 --set config.digestCron=off --set digestCronJob.enabled=true >/dev/null
 
       - name: Create a kind cluster
         uses: helm/kind-action@v1.15.2

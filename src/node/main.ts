@@ -11,7 +11,43 @@ import { createEolClient } from "../core/client";
 import { loadConfig, type NodeConfig } from "./config";
 import { startNodeServer, type NodeServer } from "./server";
 
-async function main(): Promise<void> {
+const USAGE = "Usage: eolradar-bot [serve | digest]";
+
+async function main(argv: readonly string[]): Promise<void> {
+  const command = argv[0] ?? "serve";
+  if (command === "-h" || command === "--help" || command === "help") {
+    console.log(USAGE);
+    return;
+  }
+  if (command === "digest") {
+    await runDigestOnce();
+    return;
+  }
+  if (command !== "serve") {
+    console.error(`Unknown command "${command}". ${USAGE}`);
+    process.exitCode = 2;
+    return;
+  }
+
+  await runServer();
+}
+
+async function runDigestOnce(): Promise<void> {
+  const env = await loadEnvironment();
+  const config = loadConfig(env);
+  const result = await runConfiguredDigest({
+    eolApiBase: config.eolApiBase,
+    channel: config.slackDigestChannel,
+    services: config.digestServices,
+    token: config.slackBotToken,
+  });
+  console.log(JSON.stringify({ message: "weekly_digest", ...result }));
+  if (!result.posted) {
+    process.exitCode = 1;
+  }
+}
+
+async function runServer(): Promise<void> {
   const env = await loadEnvironment();
   const config = loadConfig(env);
   if (config.slackSigningSecret.length === 0 && config.slackAppToken.length === 0) {
@@ -23,7 +59,8 @@ async function main(): Promise<void> {
 
   const store = await openStore(config.store, config.storePath);
   const cache = storeHttpCache(store);
-  const client = createEolClient({ baseUrl: config.eolApiBase, cache });
+  // Keep interactive slash commands inside Slack's 3-second ack window.
+  const client = createEolClient({ baseUrl: config.eolApiBase, cache, timeoutMs: 2_500 });
   const state = { socketReady: config.slackAppToken.length === 0 };
   const socketAbort = new AbortController();
 
@@ -121,8 +158,7 @@ async function postDigest(config: NodeConfig, store: KeyValueStore, slot: string
 
 async function ready(store: KeyValueStore, socketReady: boolean): Promise<boolean> {
   if (!socketReady) return false;
-  await store.set("health:ready", "1", { ttlSeconds: 60 });
-  return (await store.get("health:ready")) === "1";
+  return store.check ? store.check() : true;
 }
 
 async function loadEnvironment(): Promise<NodeJS.ProcessEnv> {
@@ -185,7 +221,7 @@ process.on("unhandledRejection", (error: unknown) => {
   process.exit(1);
 });
 
-main().catch((error: unknown) => {
+main(process.argv.slice(2)).catch((error: unknown) => {
   console.error(
     JSON.stringify({
       message: "startup_failed",
